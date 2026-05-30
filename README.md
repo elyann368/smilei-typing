@@ -1,3 +1,7 @@
+<div align="right">
+  <a href="README.en.md">🇺🇸 English</a>
+</div>
+
 # Smilei Namelist Typing
 
 为 [**Smilei**](https://smileipic.github.io/Smilei/) PIC 模拟器提供 **类型注解**、**IDE 自动补全** 与 **运行时参数校验** 的 Python 包。

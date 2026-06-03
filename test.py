@@ -1,8 +1,9 @@
-# 如果本包不在 Python 环境路径中，可手动加入：
-import sys; sys.path.insert(0, r"D:\smilei\SmileiTyping")
+import sys
+from pathlib import Path
 
-from smilei_typing import Main, set_language
-set_language("en")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from smilei_typing import Main
 
 # 错误的 geometry → 立即报错
 try:
@@ -34,6 +35,32 @@ try:
     print("[BUG] number_of_patches should divide cells!")
 except Exception as e:
     print("[Expected error] patches_divide_cells:", e)
+
+# timestep 超过 CFL 限制 → 立即报错
+try:
+    Main(
+        geometry="2Dcartesian",
+        grid_length=[10., 20.],
+        cell_length=[0.1, 0.1],
+        number_of_patches=[4, 8],
+        timestep=0.08,  # 2D CFL = 0.07071...
+    )
+    print("[BUG] timestep should satisfy CFL!")
+except Exception as e:
+    print("[Expected error] CFL:", e)
+
+main = Main(
+    geometry="2Dcartesian",
+    grid_length=[10., 20.],
+    cell_length=[0.1, 0.1],
+    number_of_patches=[4, 8],
+    timestep=0.05,
+)
+
+from smilei_typing import get_patch_grid_summary
+
+patch_summary = get_patch_grid_summary(main)
+assert patch_summary["cells_per_patch"] == [25, 25]
 
 
 from smilei_typing import Species, ExternalField, Antenna, constant, gaussian, cosine, tgaussian

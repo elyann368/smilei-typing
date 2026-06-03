@@ -26,6 +26,7 @@ from .validators import (
     one_of,
     optional,
     validate,
+    validate_cfl_condition,
     validate_cluster_width,
     validate_patches_divide_cells,
     validate_patches_power_of_2,
@@ -40,6 +41,9 @@ class SmileiBlock:
 
     def __init__(self, **kwargs: Any) -> None:
         self._params: Dict[str, Any] = kwargs
+        from .registry import register_block
+
+        register_block(self)
 
     def __repr__(self) -> str:
         name = self.__class__.__name__
@@ -99,7 +103,7 @@ TimeSelection = Union[int, Sequence[float]]
         "use_BTIS3_interpolation": [is_type(bool)],
         "custom_oversize": [is_type(int), is_positive()],
     },
-    cross=[validate_cluster_width, validate_patches_power_of_2, validate_patches_divide_cells],
+    cross=[validate_cfl_condition, validate_cluster_width, validate_patches_power_of_2, validate_patches_divide_cells],
 )
 class Main(SmileiBlock):
     """Main simulation block / 主模拟参数块"""
@@ -1712,4 +1716,3 @@ class Checkpoints(SmileiBlock):
             restart_dir=restart_dir,
             restart_number=restart_number,
         )
-

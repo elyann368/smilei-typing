@@ -1,34 +1,64 @@
-<div align="right">
-  <a href="README.en.md">🇺🇸 English</a>
-</div>
+# Smilei Typing
 
-# Smilei Namelist Typing
+[English](README.en.md) | **简体中文**
 
-为 [**Smilei**](https://smileipic.github.io/Smilei/) PIC 模拟器提供 **类型注解**、**IDE 自动补全** 与 **运行时参数校验** 的 Python 包。
+为 [**Smilei**](https://smileipic.github.io/Smilei/) PIC 模拟器 namelist 提供 **VS Code Pylance 代码提示**、**参数自动补全** 与 **运行时合法性检查** 的 Python 包。
 
-## 功能
+## 特性
 
-| 特性 | 说明 |
-|------|------|
-| **IDE 智能提示** | 基于 `Literal` 类型与 `.pyi` 存根，在 VS Code / Pylance 中提供参数名、类型、取值范围的悬停提示与自动补全 |
-| **运行时校验** | 构造 namelist 时自动检查参数类型、枚举值、数值约束（如 `number_of_patches` 是否为 2 的幂） |
-| **跨参数验证** | 自动校验关联参数合法性，例如 `cluster_width` 是否整除 X 方向每 patch 的单元格数 |
-| **双语支持** | 默认英文，调用 `set_language("zh")` 可切换为中文错误提示与文档 |
+- **完整的类型注解**：所有 Smilei namelist 块（`Main`, `Species`, `Laser`, `DiagFields` 等）均带有详细的 `Literal` 类型限制与文档。
+- **VS Code / Pylance 支持**：安装后直接在编辑器中获得参数名、类型、合法取值范围的悬停提示与自动补全。
+- **运行时验证**：构造 namelist 块时会自动检查参数类型、枚举值范围、数值约束等。
+- **跨参数校验**：例如 `cluster_width` 自动检查是否整除 X 方向每个 patch 的单元格数；`number_of_patches` 自动检查是否为 2 的幂。
+- **CFL 条件检查**：`Main` 根据 `cell_length` 与 `timestep` 检查显式电磁场 CFL 条件，超出稳定限制立即报错。
+- **Patch 网格尺寸报告**：输出每个 patch 在各方向覆盖的 cell 数与长度，便于判断 `number_of_patches` 是否合理。
+- **2D 靶材几何可视化**：基于 `Species.number_density` 采样并导出 2D 笛卡尔靶材密度图，支持归一化或物理单位（μm / mm / nm / m）。
+- **中英文切换**：默认英文，调用 `set_language("zh")` 可切换为中文提示与错误信息。
+
+## 更新日志
+
+### v0.2.0
+
+- **新增 CFL 条件检查**：`Main` 构造时自动校验 `timestep` 是否超过 Cartesian CFL 极限。
+- **新增 Patch 网格摘要**：`get_patch_grid_summary()` / `print_main_diagnostics()` 可输出每个方向的 cells/patch、patch 长度与总数。
+- **新增 2D 靶材可视化**：`inspect_namelist()` 与 `visualize_species_density_images_2d()` 支持读取 namelist 并生成各物种密度图。
+- **新增坐标单位切换**：可视化接口新增 `length_unit` 参数，可在归一化单位与物理单位（μm、mm、nm、m）之间切换。
+- **新增运行时注册表**：`registry.py` 自动记录已创建的 block 与验证错误，辅助工具无需手动传递对象即可获取 `Main` 或 `Species`。
+- **新增兼容别名包**：`smilei_namelist` 作为 `smilei_typing` 的向后兼容别名保留。
+- **新增几何测试用例**：`geometry_tests/` 包含平面靶、锥形靶、多层靶等最小示例。
+
+## 安装
+
+```bash
+python -m pip install -e .
+```
+
+推荐导入名：
+
+```python
+import smilei_typing as sn
+```
+
+旧的 `smilei_namelist` 仅作为兼容别名保留，新代码建议统一使用 `smilei_typing`。
+
+如果未通过 pip 安装，也可在脚本顶部临时加入路径：
+
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from smilei_typing import *
+```
 
 ## 快速开始
 
-### 安装
-
-```bash
-pip install -e .
-```
-
-### 示例
-
 ```python
-from smilei_typing import Main, Species, LaserGaussian2D, DiagFields, set_language
+from smilei_typing import (
+    Main, Species, LaserGaussian2D, DiagFields,
+    DiagParticleBinning, Checkpoints, set_language
+)
 
-set_language("zh")  # 可选：切换中文提示
+set_language("zh")  # 可选：切换到中文提示
 
 Main(
     geometry="2Dcartesian",
@@ -46,6 +76,7 @@ Species(
     mass=1.0,
     charge=-1.0,
     number_density=10.0,
+    boundary_conditions=[["reflective", "reflective"], ["periodic", "periodic"]],
 )
 
 LaserGaussian2D(
@@ -56,57 +87,209 @@ LaserGaussian2D(
     waist=3.0,
 )
 
-DiagFields(
-    every=10,
-    fields=["Ex", "Ey", "Bz"],
+DiagFields(every=10, fields=["Ex", "Ey", "Bz"])
+
+DiagParticleBinning(
+    deposited_quantity="weight",
+    every=5,
+    species=["electrons"],
+    axes=[["x", 0.0, 10.0, 100]],
 )
+
+Checkpoints(dump_step=1000, keep_n_dumps=2)
 ```
 
-### 运行时校验示例
+## 运行时验证
+
+错误的参数取值会立即抛出 `ValidationError`：
 
 ```python
 from smilei_typing import Main
 
-# 非法 geometry 值会立即报错
+# 错误的 geometry 取值
 Main(geometry="4Dcartesian")
 # ValidationError: [Main.geometry] Value '4Dcartesian' is not allowed...
+
+# cluster_width 不整除 patch 单元格数
+Main(
+    geometry="1Dcartesian",
+    grid_length=[16.0],
+    cell_length=[0.01],
+    number_of_patches=[64],
+    cluster_width=3,  # 25 cells/patch，3 不能整除 25
+)
+# ValidationError: cluster_width (3) must divide ...
 ```
 
-## 在其他项目/脚本中使用
-
-如果未通过 `pip install` 安装，可在脚本顶部临时加入包路径：
+### CFL 条件检查
 
 ```python
-import sys
-sys.path.insert(0, r"D:\smilei\SmileiTyping")  # 指向 smilei_typing 的父目录
-
-from smilei_typing import Main, Species, set_language
+Main(
+    geometry="2Dcartesian",
+    grid_length=[10., 20.],
+    cell_length=[0.1, 0.1],
+    number_of_patches=[4, 8],
+    timestep=0.08,  # 2D CFL 约为 0.07071，会报错
+)
 ```
 
-或使用 `pathlib` 相对定位：
+### Patch 网格尺寸输出
 
 ```python
+from smilei_typing import Main, print_main_diagnostics, get_patch_grid_summary
+
+main = Main(
+    geometry="2Dcartesian",
+    grid_length=[10., 20.],
+    cell_length=[0.1, 0.1],
+    number_of_patches=[4, 8],
+    timestep=0.05,
+)
+
+print_main_diagnostics(main)
+summary = get_patch_grid_summary(main)
+print(summary["cells_per_patch"])      # [25, 25]
+print(summary["patch_grid_length"])    # [2.5, 2.5]
+```
+
+如果 namelist 中没有把 `Main(...)` 赋给变量，也可以在加载后调用 `print_main_diagnostics()`，包会自动使用最近创建的 `Main` 块。
+
+## 2D 靶材几何可视化
+
+可视化器支持 `Main.geometry="2Dcartesian"`。推荐使用 `inspect_namelist()`：
+
+```python
+from smilei_typing import inspect_namelist
+
+inspect_namelist("input.py")
+```
+
+运行后会自动打印 CFL / patch 诊断报告。如果需要同时生成密度图，通过 `viz` 参数控制：
+
+```python
+# 不做图，仅打印诊断
+inspect_namelist("input.py", viz=False)
+
+# 做图，使用默认参数
+inspect_namelist("input.py", viz=True)
+
+# 做图，用元组精细控制（species, nx, ny, output, length_unit, full_box）
+# 不需要改的位置传 None 即可保持默认值
+inspect_namelist(
+    "input.py",
+    viz=(["Au_target", "Hydrogen"], None, None, "smilei_geometry_2d.png", "um", False),
+)
+```
+
+`viz` 元组按位置的完整说明：
+
+| 位置 | 含义 | 默认 |
+|---|---|---|
+| 0 | `species` — 物种名称列表，或 `None` 表示全部 | `None` |
+| 1 | `nx` — x 方向采样点数 | `1000` |
+| 2 | `ny` — y 方向采样点数 | `420` |
+| 3 | `output` — 输出文件名 | `"smilei_geometry_2d.png"` |
+| 4 | `length_unit` — `"normalized"` / `"um"` / `"mm"` / `"nm"` / `"m"` | `"normalized"` |
+| 5 | `full_box` — 是否强制绘制完整模拟盒 | `False` |
+
+当选择多个物种时，输出文件自动追加物种名，例如 `smilei_geometry_2d_Au_target.png`。需要运行环境安装 `numpy`；安装 `matplotlib` 可获得坐标轴与色条；没有 `matplotlib` 时自动退化为基础 PNG 热图，并额外写出同名 `.txt` 元数据文件。
+
+使用物理单位时，namelist 中必须设置 `Main.reference_angular_frequency_SI`，否则会因为无法做归一化→SI 换算而报错。换算关系：
+
+```
+物理长度 (m) = 归一化长度 × c / reference_angular_frequency_SI
+```
+
+### 推荐做法：保持输入文件干净
+
+**建议在项目根目录新建一个独立的检查脚本**（如 `inspect_namelist.py`），专门用来调用 `sn.inspect_namelist()`，而不要在你的 Smilei 输入文件（`input.py`）里写 `import smilei_typing`。这样可以让输入文件保持干净，避免把类型检查或可视化代码带入实际模拟环境：
+
+```python
+# check_input.py  —— 独立的检查脚本，不污染 input.py
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent / "SmileiTyping"))
+sys.path.insert(0, str(Path(__file__).parent))
 
-from smilei_typing import *
+import smilei_typing as sn
+
+# 只检查，不画图
+sn.inspect_namelist("input.py", viz=False)
+
+# 或者检查 + 出图
+sn.inspect_namelist(
+    "input.py",
+    viz=(["Au_target", "Hydrogen"], None, None, "geo.png", "um", False),
+)
 ```
 
-## 支持的模块
+项目根目录已经提供了一个示例 `inspect_namelist.py`，可以直接运行：
 
-- **核心**：`Main`, `LoadBalancing`, `MovingWindow`, `Vectorization` ...
-- **粒子**：`Species`, `ParticleInjector`, `Collisions`, `RadiationReaction` ...
-- **激光**：`Laser`, `LaserGaussian2D/3D/AM`, `LaserEnvelopeGaussian2D/3D/AM`, `LaserSmoothing2D/3D` ...
-- **场与天线**：`ExternalField`, `PrescribedField`, `Antenna`
-- **诊断**：`DiagScalar`, `DiagFields`, `DiagParticleBinning`, `DiagProbe`, `DiagScreen`, `DiagTrackParticles` ...
+```bash
+python inspect_namelist.py
+```
+
+`inspect_namelist()` 会在执行输入文件前自动注入 `Main`, `Species`, `LaserGaussian2D` 等构造器，因此被检查的文件不需要额外写 `from smilei_typing import *`。
+
+### 几何测试脚本
+
+`geometry_tests/` 目录包含几个最小 namelist：
+
+- `geometry_test_flat.py`：平面靶，Au + H。
+- `geometry_test_cone.py`：锥形靶，Au + H。
+- `geometry_test_layers.py`：多层靶，Au + C + H + 预等离子体电子。
+- `test.py`：运行时验证测试，包含故意触发的错误样例。
+
+## 语言切换
+
+```python
+from smilei_typing import set_language, get_language
+
+set_language("zh")   # 中文
+set_language("en")   # 英文（默认）
+```
+
+切换语言后，所有新抛出的验证错误信息以及文档字符串均会以对应语言呈现。
+
+## 项目结构
+
+```
+smilei_typing/
+├── __init__.py       # 包入口，导出所有块与工具函数
+├── blocks.py         # 所有 Smilei namelist 块的实现（类型注解 + 运行时验证）
+├── blocks.pyi        # 存根文件，供 Pylance 静态分析
+├── validators.py     # 验证器装饰器与规则库
+├── diagnostics.py    # CFL / patch 报告与 2D number_density 可视化
+├── registry.py       # 运行时块注册表
+├── i18n.py           # 国际化（中英文）
+└── profiles.py       # 预定义剖面类型提示
+pyproject.toml        # 包安装配置
+inspect_namelist.py   # 极简 CLI 检查脚本
+```
+
+## 支持的 Namelist 块
+
+- **核心**：`Main`, `LoadBalancing`, `MultipleDecomposition`, `Vectorization`, `MovingWindow`
+- **滤波**：`CurrentFilter`, `FieldFilter`
+- **粒子**：`Species`, `ParticleInjector`
+- **碰撞/辐射**：`Collisions`, `RadiationReaction`, `MultiphotonBreitWheeler`
+- **激光**：`Laser`, `LaserPlanar1D`, `LaserGaussian2D/3D/AM`, `LaserSmoothing2D/3D`, `LaserOffset`
+- **包络**：`LaserEnvelope`, `LaserEnvelopePlanar1D`, `LaserEnvelopeGaussian2D/3D/AM`
+- **场/天线**：`ExternalField`, `PrescribedField`, `Antenna`
+- **边界**：`PartWall`
+- **诊断**：`DiagScalar`, `DiagFields`, `DiagProbe`, `DiagParticleBinning`, `DiagScreen`, `DiagRadiationSpectrum`, `DiagTrackParticles`, `DiagNewParticles`, `DiagPerformances`
 - **检查点**：`Checkpoints`
-- **预定义剖面**：`constant`, `trapezoidal`, `gaussian`, `tconstant`, `ttrapezoidal`, `tgaussian`, `tsin2plateau` 等
+
+## 支持的预定义剖面
+
+**空间剖面**：`constant`, `trapezoidal`, `gaussian`, `polygonal`, `cosine`, `polynomial`
+
+**时间剖面**：`tconstant`, `ttrapezoidal`, `tgaussian`, `tpolygonal`, `tcosine`, `tpolynomial`, `tsin2plateau`
 
 ## 依赖
 
-- Python ≥ 3.9
+- Python >= 3.9
 - 无第三方运行时依赖
+- 可选：`numpy`（2D 可视化需要）；`matplotlib`（获得更完整的图形标注）
 
 ## 许可证
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smilei-typing"
-version = "0.1.0"
-description = "Type hints, IDE auto-completion and runtime validation for Smilei PIC namelists"
+version = "0.2.0"
+description = "Type hints and runtime validation for Smilei PIC namelists"
 readme = "README.md"
 requires-python = ">=3.9"
 classifiers = [
@@ -14,6 +14,10 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.urls]
+Homepage = "https://github.com/elyann368/smilei-typing"
+Repository = "https://github.com/elyann368/smilei-typing"
+
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["smilei_typing*"]
+include = ["smilei_typing*", "smilei_namelist*"]

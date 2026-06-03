@@ -217,40 +217,66 @@ def _get_param(obj: Any, key: str) -> Any:
     return val
 
 
+def compute_number_of_cells(obj: Any) -> Optional[List[int]]:
+    """Return the number of cells in each configured dimension, if available."""
+    number_of_cells = _get_param(obj, "number_of_cells")
+    if number_of_cells is not None:
+        try:
+            return [int(v) for v in number_of_cells]
+        except (TypeError, ValueError):
+            return None
+
+    grid_length = _get_param(obj, "grid_length")
+    cell_length = _get_param(obj, "cell_length")
+    if grid_length is None or cell_length is None:
+        return None
+
+    try:
+        return [int(round(float(gl) / float(cl))) for gl, cl in zip(grid_length, cell_length)]
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def compute_cfl_limit(cell_length: Sequence[Union[int, float]]) -> float:
+    """Return the normalized explicit EM CFL timestep for Cartesian grids."""
+    inverse_squared_sum = 0.0
+    for dx in cell_length:
+        dx_float = float(dx)
+        if dx_float <= 0.0:
+            raise ValidationError(
+                f"cell_length entries must be > 0, got {dx_float}",
+                f"cell_length 中的值必须 > 0，得到 {dx_float}",
+            )
+        inverse_squared_sum += 1.0 / (dx_float * dx_float)
+    if inverse_squared_sum <= 0.0:
+        raise ValidationError(
+            "Cannot compute CFL limit without at least one cell length",
+            "至少需要一个 cell_length 才能计算 CFL 限制",
+        )
+    return 1.0 / math.sqrt(inverse_squared_sum)
+
+
 def validate_cluster_width(obj: Any) -> None:
     """Validate that cluster_width divides the number of cells in a patch along X."""
     cw = _get_param(obj, "cluster_width")
     if cw is None:
         return
-    grid_length = _get_param(obj, "grid_length")
-    cell_length = _get_param(obj, "cell_length")
-    number_of_cells = _get_param(obj, "number_of_cells")
     number_of_patches = _get_param(obj, "number_of_patches")
+    number_of_cells = compute_number_of_cells(obj)
+    if number_of_cells is None or number_of_patches is None:
+        return
 
-    if grid_length is not None and cell_length is not None and number_of_patches is not None:
-        try:
-            nx = int(round(grid_length[0] / cell_length[0]))
-            npatch_x = number_of_patches[0]
-            cells_per_patch_x = nx // npatch_x
-            if cells_per_patch_x % cw != 0:
-                raise ValidationError(
-                    f"cluster_width ({cw}) must divide the number of cells per patch in X ({cells_per_patch_x}). "
-                    f"grid_length[0]={grid_length[0]}, cell_length[0]={cell_length[0]}, number_of_patches[0]={npatch_x}",
-                    f"cluster_width ({cw}) 必须整除X方向每个patch的单元格数 ({cells_per_patch_x})。"
-                    f"grid_length[0]={grid_length[0]}, cell_length[0]={cell_length[0]}, number_of_patches[0]={npatch_x}",
-                )
-        except (IndexError, TypeError, ZeroDivisionError):
-            pass
-    elif number_of_cells is not None and number_of_patches is not None:
-        try:
-            cells_per_patch_x = number_of_cells[0] // number_of_patches[0]
-            if cells_per_patch_x % cw != 0:
-                raise ValidationError(
-                    f"cluster_width ({cw}) must divide the number of cells per patch in X ({cells_per_patch_x})",
-                    f"cluster_width ({cw}) 必须整除X方向每个patch的单元格数 ({cells_per_patch_x})",
-                )
-        except (IndexError, TypeError, ZeroDivisionError):
-            pass
+    try:
+        cells_per_patch_x = number_of_cells[0] // number_of_patches[0]
+        if cells_per_patch_x % cw != 0:
+            raise ValidationError(
+                f"cluster_width ({cw}) must divide the number of cells per patch in X ({cells_per_patch_x}). "
+                f"number_of_cells[0]={number_of_cells[0]}, number_of_patches[0]={number_of_patches[0]}",
+                f"cluster_width ({cw}) 必须整除X方向每个patch的单元格数 ({cells_per_patch_x})。"
+                f"number_of_cells[0]={number_of_cells[0]}, number_of_patches[0]={number_of_patches[0]}",
+            )
+    except (IndexError, TypeError, ZeroDivisionError):
+        pass
 
 
 def validate_patches_power_of_2(obj: Any) -> None:
@@ -271,19 +297,8 @@ def validate_patches_divide_cells(obj: Any) -> None:
     patches = _get_param(obj, "number_of_patches")
     if patches is None:
         return
-    grid_length = _get_param(obj, "grid_length")
-    cell_length = _get_param(obj, "cell_length")
-    number_of_cells = _get_param(obj, "number_of_cells")
-
-    n_cells: list[int] = []
-    if number_of_cells is not None:
-        n_cells = list(number_of_cells)
-    elif grid_length is not None and cell_length is not None:
-        try:
-            n_cells = [int(round(gl / cl)) for gl, cl in zip(grid_length, cell_length)]
-        except (TypeError, ZeroDivisionError):
-            return
-    else:
+    n_cells = compute_number_of_cells(obj)
+    if n_cells is None:
         return
 
     if len(n_cells) != len(patches):
@@ -300,6 +315,38 @@ def validate_patches_divide_cells(obj: Any) -> None:
                 f"维度 {i}: number_of_cells ({nc}) 不能被 number_of_patches ({npatch}) 整除。"
                 f"每个patch必须覆盖整数个单元格。",
             )
+
+
+def validate_cfl_condition(obj: Any) -> None:
+    """Validate that Main.timestep is not above the Cartesian CFL limit."""
+    cell_length = _get_param(obj, "cell_length")
+    timestep = _get_param(obj, "timestep")
+    timestep_over_cfl = _get_param(obj, "timestep_over_CFL")
+
+    if timestep_over_cfl is not None and float(timestep_over_cfl) > 1.0:
+        raise ValidationError(
+            f"timestep_over_CFL ({timestep_over_cfl}) must be <= 1.0 for an explicit EM CFL condition",
+            f"timestep_over_CFL ({timestep_over_cfl}) 必须 <= 1.0，才满足显式电磁场 CFL 条件",
+        )
+
+    if cell_length is None or timestep is None:
+        return
+
+    try:
+        cfl_limit = compute_cfl_limit(cell_length)
+        timestep_float = float(timestep)
+    except (TypeError, ValueError):
+        return
+
+    tolerance = 1e-12
+    if timestep_float > cfl_limit * (1.0 + tolerance):
+        ratio = timestep_float / cfl_limit
+        raise ValidationError(
+            f"timestep ({timestep_float:.12g}) exceeds the CFL limit ({cfl_limit:.12g}); "
+            f"timestep/CFL={ratio:.6g}, cell_length={list(cell_length)}",
+            f"timestep ({timestep_float:.12g}) 超过 CFL 限制 ({cfl_limit:.12g})；"
+            f"timestep/CFL={ratio:.6g}, cell_length={list(cell_length)}",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -340,17 +387,29 @@ def validate(
                         try:
                             rule(value)
                         except ValidationError as exc:
-                            raise ValidationError(
+                            error = ValidationError(
                                 f"[{cls.__name__}.{key}] {exc.message_en}",
                                 f"[{cls.__name__}.{key}] {exc.message_zh or exc.message_en}",
-                            ) from exc
+                            )
+                            _record_validation_error(error)
+                            raise error from exc
             # Call original init
             original_init(self, *args, **kwargs)
             # Cross-parameter validation
             for validator in cross:
-                validator(self)
+                try:
+                    validator(self)
+                except ValidationError as exc:
+                    _record_validation_error(exc)
+                    raise
 
         cls.__init__ = new_init  # type: ignore[misc]
         return cls
 
     return decorator
+
+
+def _record_validation_error(error: ValidationError) -> None:
+    from .registry import record_validation_error
+
+    record_validation_error(error)

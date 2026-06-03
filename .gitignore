@@ -38,3 +38,10 @@ Thumbs.db
 
 # Project specific
 input.py
+input1.py
+*.png
+*.txt
+
+# Temporary reference / local-only directories
+v0.2/
+软件文档/

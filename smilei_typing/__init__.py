@@ -1,6 +1,6 @@
 """
-Smilei Namelist Typing Package
-==============================
+Smilei Typing
+=============
 
 Provides type hints, auto-completion, and runtime validation for Smilei PIC
 simulation namelists in VS Code (via Pylance).
@@ -94,8 +94,22 @@ from .profiles import (
     tpolynomial,
     tsin2plateau,
 )
+from .diagnostics import (
+    format_main_diagnostics,
+    get_main_diagnostics,
+    get_patch_grid_summary,
+    infer_target_window,
+    inspect_namelist,
+    load_namelist,
+    prepare_matplotlib_cache,
+    print_main_diagnostics,
+    print_validation_errors,
+    visualize_species_density_images_2d,
+    visualize_species_density_2d,
+)
+from .registry import clear_registry, clear_validation_errors, get_blocks, get_validation_errors, latest_block
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "set_language",
     "get_language",
@@ -157,4 +171,21 @@ __all__ = [
     "tcosine",
     "tpolynomial",
     "tsin2plateau",
+    # Diagnostics helpers
+    "format_main_diagnostics",
+    "get_main_diagnostics",
+    "get_patch_grid_summary",
+    "infer_target_window",
+    "inspect_namelist",
+    "load_namelist",
+    "prepare_matplotlib_cache",
+    "print_main_diagnostics",
+    "print_validation_errors",
+    "visualize_species_density_images_2d",
+    "visualize_species_density_2d",
+    "clear_registry",
+    "clear_validation_errors",
+    "get_blocks",
+    "get_validation_errors",
+    "latest_block",
 ]

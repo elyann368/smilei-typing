@@ -196,6 +196,67 @@ def is_profile() -> Callable[[Any], None]:
     return check
 
 
+def is_time_selection() -> Callable[[Any], None]:
+    """Require a valid Smilei time selection.
+
+    Smilei accepts either one non-negative number or a list with one to five
+    entries using ``[period]``, ``[start, period]``,
+    ``[start, end, period]``, ``[start, end, period, repeat]`` or
+    ``[start, end, period, repeat, spacing]``. The fourth entry (``repeat``)
+    must be an integer; the other entries may be integers or floats.
+    """
+
+    def fail(message_en: str, message_zh: str) -> None:
+        raise ValidationError(message_en, message_zh)
+
+    def check(value: Any) -> None:
+        if isinstance(value, bool):
+            fail(
+                "Expected a number or a time-selection list, got bool",
+                "期望数值或时间选择列表，得到 bool",
+            )
+
+        if isinstance(value, (int, float)):
+            if not math.isfinite(float(value)) or value < 0:
+                fail(
+                    f"Time selection must be a finite value >= 0, got {value!r}",
+                    f"时间选择必须是 >= 0 的有限数值，得到 {value!r}",
+                )
+            return
+
+        if not isinstance(value, (list, tuple)):
+            fail(
+                f"Expected a number or a time-selection list, got {type(value).__name__}",
+                f"期望数值或时间选择列表，得到 {type(value).__name__}",
+            )
+
+        if not 1 <= len(value) <= 5:
+            fail(
+                f"Time-selection list length must be between 1 and 5, got {len(value)}",
+                f"时间选择列表长度必须为 1 到 5，得到 {len(value)}",
+            )
+
+        for index, item in enumerate(value):
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                fail(
+                    f"Time-selection item {index} must be a number, got {type(item).__name__}",
+                    f"时间选择第 {index} 项必须是数值，得到 {type(item).__name__}",
+                )
+            if not math.isfinite(float(item)) or item < 0:
+                fail(
+                    f"Time-selection item {index} must be finite and >= 0, got {item!r}",
+                    f"时间选择第 {index} 项必须是 >= 0 的有限数值，得到 {item!r}",
+                )
+
+        if len(value) >= 4 and (isinstance(value[3], bool) or not isinstance(value[3], int)):
+            fail(
+                f"Time-selection repeat (item 3) must be an integer, got {value[3]!r}",
+                f"时间选择 repeat（第 3 项）必须是整数，得到 {value[3]!r}",
+            )
+
+    return check
+
+
 def optional(rule: Callable[[Any], None]) -> Callable[[Any], None]:
     """Wrap a rule so that None is allowed."""
     def check(value: Any) -> None:
@@ -400,6 +461,9 @@ def validate(
                 try:
                     validator(self)
                 except ValidationError as exc:
+                    from .registry import unregister_block
+
+                    unregister_block(self)
                     _record_validation_error(exc)
                     raise
 

@@ -12,6 +12,14 @@ def register_block(block: Any) -> None:
     _BLOCKS.append(block)
 
 
+def unregister_block(block: Any) -> None:
+    """Forget a partially constructed block after cross-validation fails."""
+    for index in range(len(_BLOCKS) - 1, -1, -1):
+        if _BLOCKS[index] is block:
+            del _BLOCKS[index]
+            return
+
+
 def clear_registry() -> None:
     """Clear all remembered block instances."""
     _BLOCKS.clear()

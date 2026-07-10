@@ -23,6 +23,8 @@ wheels/
 # Virtual environments
 venv/
 .venv/
+.venv-win/
+.venv-macos/
 env/
 ENV/
 
@@ -40,8 +42,13 @@ Thumbs.db
 input.py
 input1.py
 *.png
+!assets/smilei_inspector_icon.png
 *.txt
 
 # Temporary reference / local-only directories
 v0.2/
 软件文档/
+*.spec
+!scripts/*.spec
+tests/runtime/*
+!tests/runtime/.gitkeep

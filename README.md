@@ -17,6 +17,15 @@
 
 ## 更新日志
 
+### v0.3.0
+
+- **新增 Smilei Inspector 桌面版**：提供类 VS Code 的深色 GUI，普通用户推荐直接下载 Release 中的 Windows exe / macOS dmg 二进制安装文件使用。
+- **新增完整代码工作区体验**：支持打开文件/文件夹、拖放 namelist、保存、运行检查、树状已识别块、点击 block 跳转代码、行号与 minimap 快速浏览。
+- **新增独立 2D 可视化界面**：工具栏可在代码区和靶材可视化设置间切换，支持物种勾选、叠加/分别绘制、图名、DPI、坐标范围、PNG 保存、鼠标拖动平移和滚轮缩放。
+- **新增桌面设置能力**：支持中英文界面切换、字体与字号设置，并在设置中说明 `Ctrl`/`Command` + `Shift` + `+` / `-` 字体缩放快捷键。
+- **内置科学计算依赖并支持扩展包**：二进制版预置 NumPy、SciPy、Matplotlib，并可从 PyPI 或本地 wheel/zip 临时导入额外 Python 包。
+- **完善 namelist 检查覆盖**：补充 TimeSelection 列表形式、源代码位置记录、物理单位自动推导/回退，以及 PyInstaller 优化构建。
+
 ### v0.2.0
 
 - **新增 CFL 条件检查**：`Main` 构造时自动校验 `timestep` 是否超过 Cartesian CFL 极限。
@@ -29,9 +38,76 @@
 
 ## 安装
 
+如果只是使用桌面检查器，推荐优先从 GitHub Release 下载已经打包好的 Windows `.exe`
+或 macOS `.dmg`。只有需要二次开发或从源码调试时，才建议使用下面的 Python 安装方式。
+
 ```bash
 python -m pip install -e .
 ```
+
+如需桌面检查器：
+
+```bash
+python -m pip install -e ".[app]"
+smilei-inspector
+```
+
+## 桌面检查器（开发版）
+
+桌面界面采用类似 VS Code 的深色编辑布局，当前提供：
+
+- 通过“文件 → 打开”导入 `.py` namelist，或直接拖放文件；
+- 通过“文件 → 打开文件夹”浏览目录中的 Python 输入文件；
+- 工作区采用目录树显示文件，并按 block 类型组织检查结果；单击已识别 block 可跳转到实际执行的构造函数行；
+- 在带行号与缩略图 minimap 的内置编辑器修改并保存脚本，按 `F5` 或点击“运行检查”；
+- 显示 CFL、patch 网格、验证错误、已识别 block 和物种；
+- 点击工具栏“可视化”在代码区与靶材可视化界面之间切换；
+- 对 `2Dcartesian` 的 `Species.number_density` 做二维可视化，支持勾选物种、叠加/分别绘制、图名、DPI、X/Y 范围和 PNG 保存位置；
+- 可视化预览支持鼠标拖动平移、滚轮缩放、双击或按钮重置显示区域；
+- 在归一化、μm、nm、mm、m 坐标单位之间切换。
+- 内置 NumPy、SciPy 与 Matplotlib；
+- 通过“Python 包”菜单从 PyPI 安装，或导入本地 wheel/zip。外部包会保存到用户数据目录，升级 exe 后仍可继续使用。
+- 通过“视图”菜单重新打开已关闭的工作区、检查结果面板或主工具栏；
+- 通过 `Ctrl`/`Command` + `Shift` + `+` / `-` 调整代码字体大小，也可在“设置 → 外观”中选择字体与字号并查看快捷键说明；
+- 通过“设置 → 语言”即时切换中文/英文，验证错误与 Main 诊断输出也会随之切换。
+
+如果选择物理坐标而 `Main.reference_angular_frequency_SI` 未设置，检查器会尝试根据
+`wavelength_SI`、`laser_wavelength_SI`、`lambda0_SI` 或 `lambda_SI` 自动推导；无法推导时
+会给出提示并退回归一化坐标，不会让已经通过的 namelist 检查变成失败。
+
+外部二进制包必须提供与应用内 Python 3.12 和当前操作系统/CPU 匹配的 wheel。例如 Windows
+版本通常需要 `cp312-win_amd64.whl`。从不可信来源安装 Python 包可能执行任意代码。
+
+注意：检查会执行 namelist 中的 Python 代码，因此只应打开你信任的输入文件。
+
+### 构建 Windows 可执行文件
+
+在 PowerShell 中运行：
+
+```powershell
+.\scripts\build_windows.ps1
+```
+
+脚本使用 Python 3.12 创建本地 `.venv-win`，运行测试，并通过 PyInstaller 生成
+`dist\SmileiInspector.exe`。Python、Qt、NumPy 与 Matplotlib 都会打包进 exe，目标电脑无需另装依赖。
+构建过程使用 `scripts/smilei_inspector_optimized.spec`，保留 NumPy / SciPy / Matplotlib / pip / setuptools，
+但过滤测试、示例和构建辅助模块，以降低 exe 体积和运行时解包压力。
+
+调试已安装环境时可跳过重复安装：
+
+```powershell
+.\scripts\build_windows.ps1 -SkipInstall
+```
+
+### 构建 macOS 应用
+
+macOS 版本必须在 macOS 机器上构建：
+
+```bash
+./scripts/build_macos.sh
+```
+
+输出为 `dist/SmileiInspector.app`，同样包含运行依赖。Windows 不能直接生成可发布的 macOS `.app`。
 
 推荐导入名：
 

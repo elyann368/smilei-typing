@@ -19,6 +19,15 @@ A Python package providing **type hints**, **IDE auto-completion**, and **runtim
 
 ## Changelog
 
+### v0.3.0
+
+- **Added the Smilei Inspector desktop app**: a VS Code-like dark GUI. For most users, downloading the Windows exe or macOS dmg binary from GitHub Releases is recommended.
+- **Added a fuller code workspace**: open files/folders, drag in namelists, save, run checks, browse recognized blocks as a tree, jump from blocks to code, and use line numbers plus a minimap.
+- **Added a dedicated 2D visualization page**: switch between code and target visualization from the toolbar, select species, overlay or split plots, configure title/DPI/axis ranges/PNG output, drag to pan, and scroll to zoom.
+- **Added desktop preferences**: Chinese/English UI switching, editor font family/size settings, and shortcut hints for `Ctrl`/`Command` + `Shift` + `+` / `-`.
+- **Bundled scientific dependencies and package extension support**: binaries include NumPy, SciPy, and Matplotlib, and can add extra Python packages from PyPI or local wheel/zip files.
+- **Expanded namelist checking**: added TimeSelection list support, source-location tracking, physical-unit auto-detection/fallback, and optimized PyInstaller builds.
+
 ### v0.2.0
 
 - **Added CFL check**: `Main` now validates `timestep` against the Cartesian CFL limit at construction time.
@@ -30,6 +39,10 @@ A Python package providing **type hints**, **IDE auto-completion**, and **runtim
 - **Added geometry test cases**: `geometry_tests/` contains minimal flat-target, cone-target, and multi-layer examples.
 
 ## Installation
+
+If you only want the desktop inspector, prefer downloading the prebuilt Windows `.exe`
+or macOS `.dmg` from GitHub Releases. Use the Python installation below mainly for development
+or source-level debugging.
 
 ```bash
 python -m pip install -e .

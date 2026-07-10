@@ -12,6 +12,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from .i18n import get_language
 from .registry import clear_registry, clear_validation_errors, get_blocks, get_validation_errors, latest_block
 from .validators import ValidationError, compute_cfl_limit, compute_number_of_cells
 
@@ -157,32 +158,49 @@ def get_main_diagnostics(main: Optional[Any] = None) -> Dict[str, Any]:
 def format_main_diagnostics(main: Optional[Any] = None) -> str:
     """Format CFL and patch-size diagnostics as a concise text report."""
     report = get_main_diagnostics(main)
-    lines = ["Smilei Main diagnostics"]
-    lines.append(f"- geometry: {report['geometry']}")
+    zh = get_language() == "zh"
+    lines = ["Smilei Main 诊断" if zh else "Smilei Main diagnostics"]
+    lines.append(f"- 几何：{report['geometry']}" if zh else f"- geometry: {report['geometry']}")
     if report["cfl_limit"] is not None and report["timestep"] is not None:
-        status = "OK" if report["is_cfl_ok"] else "FAIL"
+        status = ("通过" if report["is_cfl_ok"] else "失败") if zh else ("OK" if report["is_cfl_ok"] else "FAIL")
         lines.append(
             "- CFL: "
-            f"timestep={report['timestep']:.12g}, "
-            f"limit={report['cfl_limit']:.12g}, "
-            f"timestep/CFL={report['timestep_over_cfl']:.6g} [{status}]"
+            + (f"时间步={report['timestep']:.12g}, 极限={report['cfl_limit']:.12g}, " if zh else
+               f"timestep={report['timestep']:.12g}, limit={report['cfl_limit']:.12g}, ")
+            + f"timestep/CFL={report['timestep_over_cfl']:.6g} [{status}]"
         )
     else:
-        lines.append("- CFL: unavailable; Main.cell_length and Main.timestep are required")
+        lines.append(
+            "- CFL：不可用；需要 Main.cell_length 和 Main.timestep"
+            if zh
+            else "- CFL: unavailable; Main.cell_length and Main.timestep are required"
+        )
 
     patches = report["patches"]
     if patches is None:
-        lines.append("- patches: unavailable; configure number_of_patches and grid/cell sizes")
+        lines.append(
+            "- patches：不可用；请配置 number_of_patches 与网格/单元尺寸"
+            if zh
+            else "- patches: unavailable; configure number_of_patches and grid/cell sizes"
+        )
     else:
         axis_names = ("x", "y", "z")
         lines.append(
-            "- patches: "
-            f"{patches['number_of_patches']} total={patches['total_patches']}, "
-            f"cells/patch total={patches['cells_per_patch_total']}"
+            ("- patches：" if zh else "- patches: ")
+            + f"{patches['number_of_patches']} "
+            + (
+                f"总数={patches['total_patches']}，每个 patch 单元格总数={patches['cells_per_patch_total']}"
+                if zh
+                else f"total={patches['total_patches']}, cells/patch total={patches['cells_per_patch_total']}"
+            )
         )
         for i, (cells, length) in enumerate(zip(patches["cells_per_patch"], patches["patch_grid_length"])):
             axis = axis_names[i] if i < len(axis_names) else f"dim{i}"
-            lines.append(f"  - {axis}: {cells} cells/patch, patch length={length:.12g}")
+            lines.append(
+                f"  - {axis}：每个 patch {cells} 个单元格，patch 长度={length:.12g}"
+                if zh
+                else f"  - {axis}: {cells} cells/patch, patch length={length:.12g}"
+            )
     return "\n".join(lines)
 
 
@@ -321,11 +339,15 @@ def load_namelist(input_file: Union[str, Path]) -> Dict[str, Any]:
     input_dir = str(input_path.parent)
     if input_dir not in sys.path:
         sys.path.insert(0, input_dir)
-    return runpy.run_path(
+    namespace = runpy.run_path(
         str(input_path),
         init_globals=_inspection_globals(),
         run_name="__smilei_typing_inspect__",
     )
+    preprocess = namespace.get("preprocess")
+    if callable(preprocess):
+        preprocess()
+    return namespace
 
 
 def print_validation_errors() -> None:
@@ -340,7 +362,18 @@ def print_validation_errors() -> None:
 
 def _inspection_globals() -> Dict[str, Any]:
     package = import_module("smilei_typing")
-    return {name: getattr(package, name) for name in package.__all__ if hasattr(package, name)}
+    namespace = {name: getattr(package, name) for name in package.__all__ if hasattr(package, name)}
+    # Smilei injects these four values before executing a namelist.  Use a
+    # deterministic single-process environment for local inspection.
+    namespace.update(
+        {
+            "smilei_mpi_rank": 0,
+            "smilei_mpi_size": 1,
+            "smilei_omp_threads": 1,
+            "smilei_total_cores": 1,
+        }
+    )
+    return namespace
 
 
 def infer_target_window(namespace: Dict[str, Any]) -> Tuple[Optional[Tuple[float, float]], Optional[Tuple[float, float]]]:
@@ -403,6 +436,12 @@ def prepare_matplotlib_cache() -> None:
     mpl_dir = Path(tempfile.gettempdir()) / "smilei_typing_mplconfig"
     mpl_dir.mkdir(parents=True, exist_ok=True)
     os.environ["MPLCONFIGDIR"] = str(mpl_dir)
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg", force=True)
+    except Exception:
+        pass
 
 
 def visualize_species_density_2d(
@@ -419,6 +458,7 @@ def visualize_species_density_2d(
     show: bool = False,
     dpi: int = 150,
     length_unit: str = "normalized",
+    title: Optional[str] = None,
 ) -> Path:
     """Visualize 2D Cartesian Species.number_density profiles and save a PNG.
 
@@ -471,8 +511,10 @@ def visualize_species_density_2d(
     y_range_raw = ylim or (0.0, float(grid_length[1]))
     x_range = (x_range_raw[0] * scale, x_range_raw[1] * scale)
     y_range = (y_range_raw[0] * scale, y_range_raw[1] * scale)
-    x = np.linspace(x_range[0], x_range[1], int(nx))
-    y = np.linspace(y_range[0], y_range[1], int(ny))
+    # Profiles are always evaluated in Smilei normalized coordinates.  Only
+    # the plotted extent is converted to the requested display unit.
+    x = np.linspace(x_range_raw[0], x_range_raw[1], int(nx))
+    y = np.linspace(y_range_raw[0], y_range_raw[1], int(ny))
     x_mesh, y_mesh = np.meshgrid(x, y, indexing="xy")
 
     density_maps: List[Tuple[str, Any]] = []
@@ -543,8 +585,8 @@ def visualize_species_density_2d(
             continue
         level = max_density * max(threshold_fraction, 1e-12)
         ax.contour(
-            x_mesh,
-            y_mesh,
+            x_mesh * scale,
+            y_mesh * scale,
             density,
             levels=[level],
             colors=[colors[i % len(colors)] if colors else "white"],
@@ -558,7 +600,7 @@ def visualize_species_density_2d(
             label=name,
         )
 
-    ax.set_title("Species number_density geometry")
+    ax.set_title(title or "Species number_density geometry")
     ax.set_xlabel(f"x ({unit_label})")
     ax.set_ylabel(f"y ({unit_label})")
     ax.legend(loc="upper right", fontsize=8)
@@ -596,6 +638,7 @@ def visualize_species_density_images_2d(
     show: bool = False,
     dpi: int = 150,
     length_unit: str = "normalized",
+    title: Optional[str] = None,
 ) -> List[Path]:
     """Save one simple 2D number_density image for each selected Species.
 
@@ -684,6 +727,7 @@ def visualize_species_density_images_2d(
                 show=show,
                 dpi=dpi,
                 unit_label=unit_label,
+                title=(f"{title} — {name}" if title and len(selected_species) > 1 else title),
             )
         output_paths.append(species_output)
 
@@ -737,8 +781,9 @@ def _build_2d_sampling_grid(
     y_range_raw = ylim or (0.0, float(grid_length[1]))
     x_range = (x_range_raw[0] * scale, x_range_raw[1] * scale)
     y_range = (y_range_raw[0] * scale, y_range_raw[1] * scale)
-    x = np.linspace(x_range[0], x_range[1], int(nx))
-    y = np.linspace(y_range[0], y_range[1], int(ny))
+    # Keep the sampling mesh normalized; x_range/y_range are display extents.
+    x = np.linspace(x_range_raw[0], x_range_raw[1], int(nx))
+    y = np.linspace(y_range_raw[0], y_range_raw[1], int(ny))
     x_mesh, y_mesh = np.meshgrid(x, y, indexing="xy")
     return x_range, y_range, x_mesh, y_mesh
 
@@ -790,6 +835,7 @@ def _save_matplotlib_species_density(
     show: bool,
     dpi: int,
     unit_label: str = "normalized",
+    title: Optional[str] = None,
 ) -> None:
     positive = density[density > 0.0]
     fig, ax = plt.subplots(figsize=(8.0, 5.0), constrained_layout=True)
@@ -812,7 +858,7 @@ def _save_matplotlib_species_density(
             aspect="auto",
             cmap="magma",
         )
-    ax.set_title(species_name)
+    ax.set_title(title or species_name)
     ax.set_xlabel(f"x ({unit_label})")
     ax.set_ylabel(f"y ({unit_label})")
     fig.colorbar(image, ax=ax, label="number_density")

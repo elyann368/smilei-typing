@@ -1,6 +1,8 @@
 """Smilei namelist block definitions with type hints and runtime validation."""
 from __future__ import annotations
 
+import inspect
+from pathlib import Path
 from typing import (
     Any,
     Callable,
@@ -21,6 +23,7 @@ from .validators import (
     is_positive,
     is_power_of_2,
     is_profile,
+    is_time_selection,
     is_type,
     list_of,
     one_of,
@@ -41,6 +44,27 @@ class SmileiBlock:
 
     def __init__(self, **kwargs: Any) -> None:
         self._params: Dict[str, Any] = kwargs
+        self._source_file: Optional[str] = None
+        self._source_line: Optional[int] = None
+        package_root = Path(__file__).resolve().parent
+        frame = inspect.currentframe()
+        try:
+            frame = frame.f_back if frame is not None else None
+            while frame is not None:
+                filename = Path(frame.f_code.co_filename).resolve()
+                module_name = str(frame.f_globals.get("__name__", ""))
+                is_internal_module = module_name == "smilei_typing" or module_name.startswith("smilei_typing.")
+                if (
+                    not is_internal_module
+                    and filename != Path(__file__).resolve()
+                    and package_root not in filename.parents
+                ):
+                    self._source_file = str(filename)
+                    self._source_line = int(frame.f_lineno)
+                    break
+                frame = frame.f_back
+        finally:
+            del frame
         from .registry import register_block
 
         register_block(self)
@@ -62,7 +86,7 @@ class SmileiBlock:
 # ---------------------------------------------------------------------------
 
 Profile = Union[float, Callable[..., Any], str]
-TimeSelection = Union[int, Sequence[float]]
+TimeSelection = Union[int, float, Sequence[Union[int, float]]]
 
 
 # ---------------------------------------------------------------------------
@@ -195,7 +219,7 @@ class Main(SmileiBlock):
 @validate(
     rules={
         "initial_balance": [is_type(bool)],
-        "every": [is_type(int), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
         "cell_load": [is_type(float, int), is_positive()],
         "frozen_particle_load": [is_type(float, int), is_positive(allow_zero=True)],
     },
@@ -207,7 +231,7 @@ class LoadBalancing(SmileiBlock):
         self,
         *,
         initial_balance: bool = True,
-        every: int = 150,
+        every: TimeSelection = 150,
         cell_load: float = 1.0,
         frozen_particle_load: float = 0.1,
     ) -> None:
@@ -246,7 +270,7 @@ class MultipleDecomposition(SmileiBlock):
 @validate(
     rules={
         "mode": [is_type(str), one_of("off", "on", "adaptive")],
-        "reconfigure_every": [is_type(int), is_positive()],
+        "reconfigure_every": [is_time_selection()],
         "initial_mode": [is_type(str), one_of("off", "on")],
     },
 )
@@ -257,7 +281,7 @@ class Vectorization(SmileiBlock):
         self,
         *,
         mode: Literal["off", "on", "adaptive"] = "off",
-        reconfigure_every: int = 20,
+        reconfigure_every: TimeSelection = 20,
         initial_mode: Literal["off", "on"] = "off",
     ) -> None:
         super().__init__(
@@ -388,7 +412,7 @@ class FieldFilter(SmileiBlock):
         "multiphoton_Breit_Wheeler_sampling": [list_of(is_type(int), length=2)],
         "keep_interpolated_fields": [list_of(is_type(str))],
         "merging_method": [is_type(str), one_of("none", "vranic_cartesian", "vranic_spherical")],
-        "merge_every": [is_type(int), is_positive(allow_zero=True)],
+        "merge_every": [is_time_selection()],
         "merge_min_particles_per_cell": [is_type(int), is_positive()],
         "merge_max_packet_size": [is_type(int), is_positive()],
         "merge_min_packet_size": [is_type(int), in_range(4, None)],
@@ -439,7 +463,7 @@ class Species(SmileiBlock):
         multiphoton_Breit_Wheeler_sampling: Sequence[int] = (1, 1),
         keep_interpolated_fields: Sequence[str] = (),
         merging_method: Literal["none", "vranic_cartesian", "vranic_spherical"] = "none",
-        merge_every: int = 0,
+        merge_every: TimeSelection = 0,
         merge_min_particles_per_cell: int = 4,
         merge_max_packet_size: int = 4,
         merge_min_packet_size: int = 4,
@@ -1401,7 +1425,7 @@ class MultiphotonBreitWheeler(SmileiBlock):
 
 @validate(
     rules={
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
         "vars": [list_of(is_type(str))],
         "precision": [is_type(int), is_positive()],
     },
@@ -1422,8 +1446,8 @@ class DiagScalar(SmileiBlock):
 @validate(
     rules={
         "name": [optional(is_type(str))],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "time_average": [is_type(int), is_positive()],
         "fields": [list_of(is_type(str))],
         "datatype": [is_type(str), one_of("double", "float")],
@@ -1457,8 +1481,8 @@ class DiagFields(SmileiBlock):
 @validate(
     rules={
         "name": [optional(is_type(str))],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "origin": [list_of(is_type(float, int), min_length=1, max_length=3)],
         "corners": [optional(list_of(list_of(is_type(float, int))))],
         "vectors": [optional(list_of(list_of(is_type(float, int))))],
@@ -1503,8 +1527,8 @@ class DiagProbe(SmileiBlock):
     rules={
         "name": [optional(is_type(str))],
         "deposited_quantity": [is_type(str, Callable)],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "time_average": [is_type(int), is_positive()],
         "species": [list_of(is_type(str), min_length=1)],
         "axes": [list_of(list_of(is_type(str, int, float, Callable)))],
@@ -1543,8 +1567,8 @@ class DiagParticleBinning(SmileiBlock):
         "vector": [list_of(is_type(float, int))],
         "direction": [is_type(str), one_of("both", "forward", "backward", "canceling")],
         "deposited_quantity": [is_type(str, Callable)],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "species": [list_of(is_type(str), min_length=1)],
         "axes": [list_of(list_of(is_type(str, int, float, Callable)))],
     },
@@ -1583,8 +1607,8 @@ class DiagScreen(SmileiBlock):
 @validate(
     rules={
         "name": [optional(is_type(str))],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "time_average": [is_type(int), is_positive()],
         "species": [list_of(is_type(str), min_length=1)],
         "photon_energy_axis": [list_of(is_profile())],
@@ -1619,8 +1643,8 @@ class DiagRadiationSpectrum(SmileiBlock):
 @validate(
     rules={
         "species": [is_type(str)],
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "filter": [optional(is_callable())],
         "attributes": [list_of(is_type(str))],
     },
@@ -1653,8 +1677,8 @@ class DiagNewParticles(DiagTrackParticles):
 
 @validate(
     rules={
-        "every": [is_type(int, float), is_positive(allow_zero=True)],
-        "flush_every": [is_type(int, float), is_positive(allow_zero=True)],
+        "every": [is_time_selection()],
+        "flush_every": [is_time_selection()],
         "patch_information": [is_type(bool)],
     },
 )
